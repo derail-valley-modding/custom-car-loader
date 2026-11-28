@@ -68,6 +68,22 @@ namespace CCL.Importer
             }
         }
 
+        [RegisterCommand("CCL.AddDataRecorder",
+            Help = "Adds or gets a SimPDataRecorder to the vehicle with the provided ID or, if no ID is provided, the last used locomotive",
+            Hint = "CCL.AddDataRecorder L-017",
+            MinArgCount = 0, MaxArgCount = 1)]
+        public static void AddDataRecorderToCar(CommandArg[] args)
+        {
+            if (args.Length > 0)
+            {
+                SimDataRecorderInternal.GetOrAddToCarId(args[0].String);
+            }
+            else
+            {
+                SimDataRecorderInternal.GetOrAddToLastLoco();
+            }
+        }
+
         [RegisterCommand("CCL.Trainset",
             Help = "Prints the trainset of the vehicle with the provided ID or, if no ID is provided, the current vehicle",
             Hint = "CCL.Trainset L-017",

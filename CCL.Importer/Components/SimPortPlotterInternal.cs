@@ -558,7 +558,7 @@ namespace CCL.Importer.Components
             // 3 decimal spaces looks ugly, so only keep them for very small values.
             return (value < 10 || value > -10) ? $"{value:0.###} {unit}" : $"{value:0.##} {unit}";
 
-            static bool HasPrefix(string unit) => unit[0] is 'k' or 'M' or 'G';
+            static bool HasPrefix(string unit) => unit.Length > 0 && unit[0] is 'k' or 'M' or 'G';
         }
 
         private void DrawButtons()
