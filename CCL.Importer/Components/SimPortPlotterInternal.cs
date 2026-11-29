@@ -788,11 +788,11 @@ namespace CCL.Importer.Components
 
                     if (port.EndsWith(RefEnd))
                     {
-                        Debug.LogWarning($"Port reference '{port.Substring(0, port.Length - 4)}' is not connected");
+                        Debug.LogWarning($"Port reference '{port.Substring(0, port.Length - 6)}' is not connected");
                     }
                     else
                     {
-                        Debug.LogError($"Port '{port.Substring(0, port.Length - 4)}' is null, something has gone bad");
+                        Debug.LogError($"Port '{port}' is null, something has gone bad");
                     }
                 }
                 else

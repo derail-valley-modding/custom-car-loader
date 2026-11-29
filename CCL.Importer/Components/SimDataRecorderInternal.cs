@@ -32,13 +32,13 @@ namespace CCL.Importer.Components
                 Mult = 4;
             }
 
-            public void Record(int speed)
+            public void Record(int key)
             {
                 float value = Port.Value * MultValues[Mult];
                 float min;
                 float max;
 
-                if (Data.TryGetValue(speed, out var data))
+                if (Data.TryGetValue(key, out var data))
                 {
                     min = Mathf.Min(data.Min, value);
                     max = Mathf.Max(data.Max, value);
@@ -49,7 +49,7 @@ namespace CCL.Importer.Components
                     max = value;
                 }
 
-                Data[speed] = (min, max);
+                Data[key] = (min, max);
             }
         }
 
@@ -102,16 +102,19 @@ namespace CCL.Importer.Components
         private WheelslipController? _wheelslip;
         private DrivingForce _driving = null!;
         private List<PortData> _ports = new();
+        private Port _xPort = null!;
         private Port _force = null!;
         private Port _power = null!;
         private Dictionary<string, Port>? _map;
         private string[] _keys = NoKeys;
         private int? _remove = null;
+        private int? _portToAdd = null;
+        private int _xPortIndex = 0;
         private int _lastPort = 0;
-        private bool _recordWheelslip = false;
+        private float _wheelslipThreshold = 0.05f;
         private Status _status = Status.Setting;
 
-        private bool IsWheelslipping => _wheelslip != null && _wheelslip.IsWheelslipping;
+        private bool IsWheelslipping => _wheelslip != null && _wheelslip.wheelslip > _wheelslipThreshold;
 
         private void Start()
         {
@@ -164,14 +167,25 @@ namespace CCL.Importer.Components
                 PortValueType.FORCE,
                 "POWER"));
 
-            _ports.Add(new PortData(ForceId, _force));
-            _ports.Add(new PortData(PowerId, _power));
+            _ports.Add(new PortData(ForceId, _force) { Mult = 7 });
+            _ports.Add(new PortData(PowerId, _power) { Mult = 7 });
 
             RebuildMap();
+
+            if (controller.tractionPortsFeeder != null)
+            {
+                _xPortIndex = Mathf.Max(0, Array.IndexOf(_keys, controller.tractionPortsFeeder.wheelSpeedKmhPortId));
+            }
         }
 
         private void OnGUI()
         {
+            if (Event.current.type != EventType.Repaint && _portToAdd.HasValue)
+            {
+                TryAddPort(_keys[_portToAdd.Value]);
+                _portToAdd = null;
+            }
+
             _windowRect = GUILayout.Window(10001, _windowRect, Window, $"Sim Data Recorder - {_car.ID}");
         }
 
@@ -186,6 +200,13 @@ namespace CCL.Importer.Components
             // Port list section, can't change anything after recording has started.
             GUI.enabled = _status == Status.Setting;
 
+            // X port selector.
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("X Port", ButtonWidth);
+            UmmUI.PopupToggleGroup(ref _xPortIndex, _keys, $"{_car.ID} Port List", 0);
+            GUILayout.EndHorizontal();
+
+            // Port list.
             _scroll = GUILayout.BeginScrollView(_scroll, GUI.skin.box);
 
             for (int i = 0; i < _ports.Count; i++)
@@ -208,12 +229,14 @@ namespace CCL.Importer.Components
 
             GUILayout.EndScrollView();
 
-            if (UmmUI.PopupToggleGroup(ref _lastPort, _keys, $"{_car.ID} Port List") && _lastPort > 0)
+            // Port selector.
+            if (UmmUI.PopupToggleGroup(ref _lastPort, _keys, $"{_car.ID} Port List", 1) && _lastPort > 0)
             {
-                TryAddPort(_keys[_lastPort]);
+                _portToAdd = _lastPort;
                 _lastPort = 0;
             }
 
+            // Recording buttons.
             GUI.enabled = true;
 
             GUILayout.Label(_status == Status.Recording ? "Status: Recording..." : "Status: Stopped");
@@ -229,6 +252,13 @@ namespace CCL.Importer.Components
             {
                 if (GUILayout.Button("Start Recording"))
                 {
+                    // Must successfully initialise before the first recording.
+                    if (_status == Status.Setting && !Init())
+                    {
+                        Debug.LogError("Selected X port is not valid");
+                        return;
+                    }
+
                     _status = Status.Recording;
                 }
             }
@@ -242,30 +272,36 @@ namespace CCL.Importer.Components
 
             GUI.enabled = true;
 
-            _recordWheelslip = GUILayout.Toggle(_recordWheelslip, "Record During Wheelslip");
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Wheelslip Threshold");
+            _wheelslipThreshold = Mathf.Clamp01(GUIHelper.FloatField(_wheelslipThreshold, 2));
+            GUILayout.EndHorizontal();
+        }
+
+        private bool Init()
+        {
+            return _map != null && _map.TryGetValue(_keys[_xPortIndex], out _xPort) && _xPort != null;
         }
 
         private void OnTick()
         {
-            if (_status != Status.Recording) return;
+            if (_status != Status.Recording || IsWheelslipping) return;
 
-            if (!_recordWheelslip && IsWheelslipping) return;
-
-            var speedInt = Mathf.RoundToInt(_car.SimController.tractionPortsFeeder.wheelSpeedKmhPort.Value);
+            var key = Mathf.RoundToInt(_xPort.Value);
 
             _force.Value = _driving.generatedForce;
-            _power.Value = _driving.generatedForce * _car.SimController.tractionPortsFeeder.forwardSpeedPort.Value;
+            _power.Value = _driving.generatedForce * _car.GetForwardSpeed();
 
             foreach (var item in _ports)
             {
-                item.Record(speedInt);
+                item.Record(key);
             }
         }
 
         private void SaveData()
         {
             var dict = new Dictionary<int, List<(float, float)>>();
-            var sb = new StringBuilder("SPEED KMH");
+            var sb = new StringBuilder(_xPort.id);
 
             foreach (var port in _ports)
             {
@@ -360,11 +396,11 @@ namespace CCL.Importer.Components
 
                     if (port.EndsWith(RefEnd))
                     {
-                        Debug.LogWarning($"Port reference '{port.Substring(0, port.Length - 4)}' is not connected");
+                        Debug.LogWarning($"Port reference '{port.Substring(0, port.Length - 6)}' is not connected");
                     }
                     else
                     {
-                        Debug.LogError($"Port '{port.Substring(0, port.Length - 4)}' is null, something has gone bad");
+                        Debug.LogError($"Port '{port}' is null, something has gone bad");
                     }
                 }
                 else

@@ -14,7 +14,7 @@ namespace CCL.Importer
     {
         public const string Guid = "cc.foxden.customcarloader";
         public const string Name = "Custom Car Loader";
-        public const string Version = "3.1.11";
+        public const string Version = "3.1.12";
 
         public const string ContentFolderName = "content";
         public const string CarFolderName = "cars";

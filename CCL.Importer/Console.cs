@@ -69,7 +69,7 @@ namespace CCL.Importer
         }
 
         [RegisterCommand("CCL.AddDataRecorder",
-            Help = "Adds or gets a SimPDataRecorder to the vehicle with the provided ID or, if no ID is provided, the last used locomotive",
+            Help = "Adds or gets a SimDataRecorder to the vehicle with the provided ID or, if no ID is provided, the last used locomotive",
             Hint = "CCL.AddDataRecorder L-017",
             MinArgCount = 0, MaxArgCount = 1)]
         public static void AddDataRecorderToCar(CommandArg[] args)
