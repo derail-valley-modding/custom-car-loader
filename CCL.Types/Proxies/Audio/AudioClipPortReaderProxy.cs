@@ -64,11 +64,6 @@ namespace CCL.Types.Proxies.Audio
                 return SelfValidationResult.Fail;
             }
 
-            if (clips.Any(x => x == null))
-            {
-                return this.FailForNullEntries(nameof(clips), out message, out highlight);
-            }
-
             if (positionAnchor == null)
             {
                 return this.FailForNull(nameof(positionAnchor), out message, out highlight);
