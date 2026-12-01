@@ -49,7 +49,9 @@ namespace CCL.Importer
                 {
                     s_reached = true;
                     AddStaticFailure("[Game] Error spam detected, one of your mods is probably broken\n" +
-                        "If it's not a mod you're developing, you should upload the game's log to Altfuture's discord server");
+                        "If it's not a mod you're developing, you should upload the game's log to Altfuture's discord server, " +
+                        "not a screenshot of this window or the console\n" +
+                        "Use the /log command in the server for further instructions");
                     ScriptForFailures.SetSpamFlag();
                 }
             }
