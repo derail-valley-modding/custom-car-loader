@@ -1,13 +1,13 @@
 ﻿using DV.Tutorial.QT;
 using HarmonyLib;
 
-namespace CCL.Importer.Patches
+namespace CCL.Importer.Patches.Tutorial
 {
     [HarmonyPatch(typeof(QuickTutorialInitiator))]
     internal class QuickTutorialInitiatorPatches
     {
         [HarmonyPostfix, HarmonyPatch(nameof(QuickTutorialInitiator.Start))]
-        private static void StartPrefix(QuickTutorialInitiator __instance)
+        private static void StartPostfix(QuickTutorialInitiator __instance)
         {
             foreach (var type in CarManager.CustomCarTypes)
             {

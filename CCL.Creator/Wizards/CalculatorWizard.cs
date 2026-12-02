@@ -1,11 +1,14 @@
 ﻿using CCL.Creator.Utility;
 using CCL.Types;
 using CCL.Types.Components.Simulation;
+using CCL.Types.Components.Simulation.Electric;
+using CCL.Types.Proxies.Controls;
 using CCL.Types.Proxies.Simulation;
 using CCL.Types.Proxies.Simulation.Diesel;
 using CCL.Types.Proxies.Simulation.Electric;
 using CCL.Types.Proxies.Simulation.Steam;
 using System;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -39,8 +42,14 @@ namespace CCL.Creator.Wizards
                 "Axle load of vehicles plus their cargo"),
             new GUIContent("Traction Motor Properties",
                 "Motor voltage and current for different configurations"),
+            new GUIContent("Diesel Engine Properties",
+                "Diesel engine and corresponding throttle properties"),
             new GUIContent("Generator Voltage",
-                "Expected maximum generator voltage")
+                "Expected maximum generator voltage"),
+            new GUIContent("Battery Custom Curve Voltage",
+                "Expected battery voltage at a given state of charge"),
+            new GUIContent("Fuel Consumption",
+                "Expected fuel consumption values")
         };
 
         private static readonly GUIContent s_context = new GUIContent("Context Object",
@@ -62,9 +71,12 @@ namespace CCL.Creator.Wizards
 
             _scroll = EditorGUILayout.BeginScrollView(new Vector2(0, _scroll)).y;
 
+            var label = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = label + 40;
+
             using (new EditorGUI.IndentLevelScope())
             {
-                int modesPerRow = Mathf.Max(1, Mathf.CeilToInt(position.width / (s_modes.Length * 120.0f)));
+                int modesPerRow = Mathf.Max(1, Mathf.FloorToInt((position.width - 120.0f) / 120.0f));
                 _mode = GUILayout.SelectionGrid(_mode, s_modes, modesPerRow, EditorStyles.miniButtonMid, GUILayout.ExpandWidth(true));
                 EditorGUILayout.Space();
 
@@ -92,7 +104,16 @@ namespace CCL.Creator.Wizards
                         _tmProperties.Draw();
                         break;
                     case 7:
+                        _dieselEngineProperties.Draw();
+                        break;
+                    case 8:
                         _generatorVoltage.Draw();
+                        break;
+                    case 9:
+                        _customBatteryVoltage.Draw();
+                        break;
+                    case 10:
+                        _fuelConsumption.Draw();
                         break;
                     default:
                         EditorGUILayout.HelpBox("Please select an option above!", MessageType.Info);
@@ -100,6 +121,7 @@ namespace CCL.Creator.Wizards
                 }
             }
 
+            EditorGUIUtility.labelWidth = label;
             EditorGUILayout.EndScrollView();
             _editor.ApplyModifiedProperties();
         }
@@ -573,6 +595,71 @@ namespace CCL.Creator.Wizards
 
         #endregion
 
+        #region Diesel Engine Properties
+
+        [Serializable]
+        private class DieselEngineProperties
+        {
+            public DieselEngineDirectDefinitionProxy? Definition;
+            public ThrottleGammaPowerConversionDefinitionProxy? GammaPower;
+            public float Throttle = 0f;
+
+            private float maxPower = 0f;
+            private float maxPowerRpm = 0f;
+
+            private int _notch = 0;
+            private float _rpmPerNotch = 0f;
+            private float _goalRPM = 0f;
+            private float _goalPower = 0f;
+            private float _powerAtRpm = 0f;
+
+            public void Draw()
+            {
+                Definition = EditorHelpers.ObjectField("Diesel Engine Direct Definition", Definition, true);
+                GammaPower = EditorHelpers.ObjectField("Throttle Gamma Power", GammaPower, true);
+
+                Throttle = EditorGUILayout.Slider("Throttle Value", Throttle, 0.0f, 1f);
+
+                if (Definition == null || GammaPower == null)
+                {
+                    EditorGUILayout.HelpBox("Please link your diesel engine and throttle gamma power configurations in the field above", MessageType.Info);
+                }
+
+                if (Definition != null && GammaPower != null)
+                {
+                    if (maxPower <= 0f)
+                    {
+                        maxPower = Definition.rpmToPowerCurve.keys.Max((Keyframe kf) => kf.value);
+                    }
+
+                    if (maxPowerRpm <= 0f)
+                    {
+                        maxPowerRpm = Definition.rpmToPowerCurve.keys.Where((Keyframe kf) => kf.value == maxPower).First().time;
+                    }
+
+                    _notch = Mathf.RoundToInt(Throttle * (GammaPower.numberOfNotches - 1));
+                    _rpmPerNotch = (maxPowerRpm - Definition.engineRpmIdle) / (float)(GammaPower.numberOfNotches - 2);
+                    _goalRPM = _notch <= 1 ? Definition.engineRpmIdle : Definition.engineRpmIdle + _rpmPerNotch * (_notch - 1);
+                    _goalPower = maxPower * Mathf.Pow((float)_notch / (float)(GammaPower.numberOfNotches - 1), GammaPower.gamma);
+                    _powerAtRpm = Definition.rpmToPowerCurve.Evaluate(_goalRPM);
+                }
+
+                EditorHelpers.DrawHeader("Throttle Properties");
+                EditorGUILayout.LabelField("Notch", $"{_notch}");
+                EditorGUILayout.LabelField("RPM Per Notch", $"{_rpmPerNotch:F2}");
+                EditorGUILayout.LabelField("Goal RPM", $"{_goalRPM:F2}");
+                EditorGUILayout.LabelField("Goal Power", $"{_goalPower * 0.001f:F2} kW");
+                EditorHelpers.DrawSeparator();
+                EditorHelpers.DrawHeader("Engine Properties");
+                EditorGUILayout.LabelField("Engine Power @ RPM", $"{_powerAtRpm * 0.001f:F2} kW");
+            }
+        }
+
+        [SerializeField]
+        private DieselEngineProperties _dieselEngineProperties = new DieselEngineProperties();
+
+        #endregion
+
         #region Generator Voltage
 
         [Serializable]
@@ -617,6 +704,178 @@ namespace CCL.Creator.Wizards
 
         [SerializeField]
         private GeneratorVoltage _generatorVoltage = new GeneratorVoltage();
+
+        #endregion
+        
+        #region Battery Custom Curve Voltage
+
+        [Serializable]
+        private class CustomBatteryVoltage
+        {
+            public BatteryCustomCurveDefinition? Definition;
+            public float NormalizedStateOfCharge = 1f;
+
+            private bool _nominalVoltagesRefreshed = false;
+            private float _voltage = 0f;
+            private float _nominalVoltage = 0f;
+            private float _nominalPackVoltage = 0f;
+
+            public void Draw()
+            {
+                Definition = EditorHelpers.ObjectField("Battery Custom Curve Definition", Definition, true);
+                NormalizedStateOfCharge = EditorGUILayout.Slider("Normalized Battery SoC", NormalizedStateOfCharge, 0.0f, 1.0f);
+
+                if (GUILayout.Button("Refresh Nominal Voltages"))
+                {
+                    _nominalVoltagesRefreshed = false;
+                }
+
+                if (Definition == null)
+                {
+                    EditorGUILayout.HelpBox("Please link your battery custom curve configuration in the field above", MessageType.Info);
+                }
+                else
+                {
+                    _voltage = Definition.chargeToVoltageCurve.Evaluate(NormalizedStateOfCharge) * Definition.numSeriesCells;
+
+                    if (!_nominalVoltagesRefreshed)
+                    {
+                        _nominalVoltage = CalculateNominalCellVoltage(Definition.chargeToVoltageCurve);
+                        _nominalPackVoltage = _nominalVoltage * Definition.numSeriesCells;
+                        _nominalVoltagesRefreshed = true;
+                    }
+                }
+
+                EditorGUILayout.LabelField("Voltage at SoC", $"{_voltage:F2} V");
+                EditorGUILayout.LabelField("Nominal Cell Voltage", $"{_nominalVoltage:F2} V");
+                EditorGUILayout.LabelField("Nominal Pack Voltage", $"{_nominalPackVoltage:F2} V");
+            }
+
+            private float CalculateNominalCellVoltage(AnimationCurve curve, int samples = 100)
+            {
+                float sum = 0f;
+
+                for (int i = 0; i < samples; i++)
+                {
+                    float soc = i / (samples - 1f);
+                    sum += curve.Evaluate(soc);
+                }
+
+                return sum / samples;
+            }
+        }
+
+        [SerializeField]
+        private CustomBatteryVoltage _customBatteryVoltage = new CustomBatteryVoltage();
+
+        #endregion
+
+        #region Fuel Consumption
+
+        [Serializable]
+        private class FuelConsumption
+        {
+            private const float GameMultiplier = 12.0f;
+            private const float FuelDensity = 0.85f * Units.FromKilo;
+
+            public float LitresKm = 0.0f;
+            public float Speed = 0.0f;
+            public float SpecificConsumption = 0.0f;
+            public float MaxPower = 0.0f;
+            public float LitresHour = 0.0f;
+            public float Injection = 0.0f;
+
+            public void Draw()
+            {
+                // Litres/km.
+                LitresKm = EditorGUILayout.FloatField("Litres/Kilometre", LitresKm);
+                Speed = EditorGUILayout.FloatField("Speed", Speed);
+
+                if (GUILayout.Button("Calculate From Litres/km"))
+                {
+                    LitresHour = LitresKm * Speed;
+                    CalculateInjection();
+                }
+
+                // Specific Consumption.
+                SpecificConsumption = EditorGUILayout.FloatField("Specific Consumption (g/kWh)", SpecificConsumption);
+                MaxPower = EditorGUILayout.FloatField("Max Power (kW)", MaxPower);
+
+                if (GUILayout.Button("Calculate From Specific Consumption"))
+                {
+                    LitresHour = MaxPower * SpecificConsumption / FuelDensity;
+                    CalculateInjection();
+                }
+
+                // Results.
+                EditorGUI.BeginChangeCheck();
+                LitresHour = EditorGUILayout.FloatField("Litres/Hour", LitresHour);
+
+                if (EditorGUI.EndChangeCheck())
+                {
+                    CalculateInjection();
+                }
+
+                EditorGUI.BeginChangeCheck();
+                Injection = EditorGUILayout.FloatField("Game Injection", Injection);
+                
+                if (EditorGUI.EndChangeCheck())
+                {
+                    CalculateLitreHour();
+                }
+
+                if (GUILayout.Button("Calculate Others") && MaxPower > 0)
+                {
+                    CalculateOthers();
+                }
+
+                EditorGUILayout.Space();
+                Guess(EditorHelpers.ObjectField<UObject>(s_context, null, true));
+            }
+
+            private void Guess(UObject? context)
+            {
+                switch (context)
+                {
+                    case CustomCarVariant livery:
+                        Guess(livery.prefab);
+                        break;
+
+                    case DieselEngineDirectDefinitionProxy de:
+                        MaxPower = de.rpmToPowerCurve.keys.Max(x => x.value) * Units.ToKilo;
+                        Injection = de.fuelInjection;
+                        CalculateLitreHour();
+                        CalculateOthers();
+                        break;
+
+                    case GameObject prefab:
+                        Guess(prefab.GetComponentInChildren<DieselEngineDirectDefinitionProxy>());
+                        break;
+
+                    default:
+                        break;
+                }
+            }
+
+            private void CalculateInjection()
+            {
+                Injection = LitresHour * Units.HourToSecond * GameMultiplier;
+            }
+
+            private void CalculateLitreHour()
+            {
+                LitresHour = Injection / (Units.HourToSecond * GameMultiplier);
+            }
+
+            private void CalculateOthers()
+            {
+                SpecificConsumption = LitresHour * FuelDensity / MaxPower;
+                LitresKm = LitresHour / Speed;
+            }
+        }
+
+        [SerializeField]
+        private FuelConsumption _fuelConsumption = new FuelConsumption();
 
         #endregion
     }

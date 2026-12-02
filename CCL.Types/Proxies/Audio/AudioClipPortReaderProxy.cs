@@ -1,12 +1,20 @@
 ﻿using CCL.Types.Proxies.Ports;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace CCL.Types.Proxies.Audio
 {
     [AddComponentMenu("CCL/Proxies/Audio/Audio Clip Port Reader Proxy")]
-    public class AudioClipPortReaderProxy : MonoBehaviour, IHasPortIdFields
+    public class AudioClipPortReaderProxy : MonoBehaviour, IHasPortIdFields, ISelfValidation
     {
+        public enum PlayClipType
+        {
+            PLAY_ON_ABOVE_THRESHOLD,
+            PLAY_ON_BELOW_THRESHOLD,
+            PLAY_ON_EQUAL_TO_THRESHOLD
+        }
+
         public AudioClip[] clips = new AudioClip[0];
         public Transform positionAnchor = null!;
 
@@ -47,11 +55,21 @@ namespace CCL.Types.Proxies.Audio
             new PortIdField(this, nameof(portId), portId),
         };
 
-        public enum PlayClipType
+        public SelfValidationResult Validate(out string message, out string? highlight)
         {
-            PLAY_ON_ABOVE_THRESHOLD,
-            PLAY_ON_BELOW_THRESHOLD,
-            PLAY_ON_EQUAL_TO_THRESHOLD
+            if (clips.Length == 0)
+            {
+                message = "There must be at least 1 audio clip to play";
+                highlight = nameof(clips);
+                return SelfValidationResult.Fail;
+            }
+
+            if (positionAnchor == null)
+            {
+                return this.FailForNull(nameof(positionAnchor), out message, out highlight);
+            }
+
+            return this.Pass(out message, out highlight);
         }
     }
 }

@@ -55,6 +55,16 @@ namespace CCL.Types
         {
             GUI.DrawTexture(rect, tex, ScaleMode.StretchToFill, true, 0, c, 0, 0);
         }
+
+        public static float FloatField(float value, int decimals, params GUILayoutOption[] options)
+        {
+            if (float.TryParse(GUILayout.TextField(value.ToString($"F{decimals}"), options), out var newValue))
+            {
+                return newValue;
+            }
+
+            return value;
+        }
     }
 
     public class GUIColorScope : IDisposable
