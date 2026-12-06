@@ -31,6 +31,11 @@ namespace CCL.Creator.Validators
             CheckComp<SimConnectionsDefinitionProxy>();
             CheckComp<DamageControllerProxy>();
 
+            if (ComponentUtil.HasComponentInChildren<SlugsPowerProviderModuleProxy>(livery.prefab!) && (livery.HideFrontCoupler || livery.HideBackCoupler))
+            {
+                result.Fail($"{livery.id} - {nameof(SlugsPowerProviderModuleProxy)} found but couplers are hidden", livery.prefab);
+            }
+
             return result;
             
             void CheckComp<T>() where T : Component
